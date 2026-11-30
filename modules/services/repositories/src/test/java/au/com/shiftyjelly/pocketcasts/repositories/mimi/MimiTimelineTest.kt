@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MimiTimelineTest {
-    private fun ad(start: Long, end: Long) = MimiSegments.Segment(start, end, isAd = true, label = "ad")
-    private fun promo(start: Long, end: Long) = MimiSegments.Segment(start, end, isAd = false, label = "promo")
+    private fun ad(start: Long, end: Long) = MimiSegments.Segment(start, end, MimiSegments.Kind.Ad, label = "ad")
+    private fun promo(start: Long, end: Long) = MimiSegments.Segment(start, end, MimiSegments.Kind.Promo, label = "promo")
 
     private val preRoll = ad(0, 60_000)
     private val midRoll = ad(600_000, 700_000)
@@ -60,5 +60,13 @@ class MimiTimelineTest {
         val t = MimiTimeline(listOf(ad(100, 300), ad(200, 400)), cuts = listOf(ad(100, 300), ad(200, 400)))
         assertEquals(200L, t.toTrimmed(500))
         assertEquals(400L, t.toReal(100))
+    }
+
+    @Test
+    fun `closing credits cut past the end of the audio end the timeline where they start`() {
+        val credits = MimiSegments.Segment(1_440_000, 1_500_500, MimiSegments.Kind.ClosingCredits, label = "credits")
+        val t = MimiTimeline(listOf(credits), cuts = listOf(credits))
+        assertEquals(1_440_000L, t.toTrimmed(1_500_000)) // the duration: the bar ends where the credits start
+        assertEquals(1_500_500L, t.toReal(1_440_000)) // dragged to its end: past the end, so it completes
     }
 }

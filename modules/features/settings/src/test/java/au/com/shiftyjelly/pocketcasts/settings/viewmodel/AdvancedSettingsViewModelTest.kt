@@ -44,6 +44,8 @@ class AdvancedSettingsViewModelTest {
         whenever(settings.mimiConvertByDefault).thenReturn(UserSetting.Mock(true, mock()))
         whenever(settings.mimiTranscribeByDefault).thenReturn(UserSetting.Mock(true, mock()))
         whenever(settings.mimiSkipPromos).thenReturn(UserSetting.Mock(true, mock()))
+        whenever(settings.mimiSkipOpeningCredits).thenReturn(UserSetting.Mock(false, mock()))
+        whenever(settings.mimiSkipClosingCredits).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiDownloadOnStream).thenReturn(UserSetting.Mock(true, mock()))
         whenever(settings.mimiTrimTimeline).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiPrefetchOnlyOnWifi).thenReturn(UserSetting.Mock(true, mock()))

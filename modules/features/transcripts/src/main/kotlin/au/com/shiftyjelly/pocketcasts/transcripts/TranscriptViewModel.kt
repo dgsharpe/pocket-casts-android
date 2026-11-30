@@ -187,7 +187,14 @@ class TranscriptViewModel @AssistedInject constructor(
         val cuts = mimiSegments.transcriptCuts(transcript.episodeUuid, transcript.podcastUuid)
         if (cuts.isEmpty()) return transcript
         val entries = transcript.entries.foldMimiSegments(cuts) { segment ->
-            val kind = context.getString(if (segment.isAd) LR.string.transcript_mimi_ad_break else LR.string.transcript_mimi_self_promotion)
+            val kind = context.getString(
+                when (segment.kind) {
+                    MimiSegments.Kind.Ad -> LR.string.transcript_mimi_ad_break
+                    MimiSegments.Kind.Promo -> LR.string.transcript_mimi_self_promotion
+                    MimiSegments.Kind.OpeningCredits -> LR.string.transcript_mimi_opening_credits
+                    MimiSegments.Kind.ClosingCredits -> LR.string.transcript_mimi_closing_credits
+                },
+            )
             val length = (segment.endMs - segment.startMs).milliseconds.toHhMmSs()
             listOfNotNull("⏭ $kind ($length)", segment.label.takeIf { it.isNotBlank() }).joinToString(": ")
         }

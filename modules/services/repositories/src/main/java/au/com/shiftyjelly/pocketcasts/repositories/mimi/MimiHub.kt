@@ -121,6 +121,18 @@ class MimiHub @Inject constructor(
 
     fun skipsAds(episode: PodcastEpisode) = skipsAdsPodcast(episode.podcastUuid)
 
+    fun skipOpeningFor(podcastUuid: String) = choice("$podcastUuid:skip_opening")
+
+    fun setSkipOpening(podcastUuid: String, value: MimiConversion) = setChoice("$podcastUuid:skip_opening", value)
+
+    fun skipsOpeningPodcast(podcastUuid: String): Boolean = isEnabled && skipOpeningFor(podcastUuid).resolve(settings.mimiSkipOpeningCredits.value)
+
+    fun skipClosingFor(podcastUuid: String) = choice("$podcastUuid:skip_closing")
+
+    fun setSkipClosing(podcastUuid: String, value: MimiConversion) = setChoice("$podcastUuid:skip_closing", value)
+
+    fun skipsClosingPodcast(podcastUuid: String): Boolean = isEnabled && skipClosingFor(podcastUuid).resolve(settings.mimiSkipClosingCredits.value)
+
     /** The hub handles [episode] at all. Transcripts without compression: the hub keeps the original it processed
      * and serves that ([srcUrl]), since a fresh copy from the publisher can carry other (dynamic) ads. */
     fun usesHub(episode: PodcastEpisode) = compresses(episode) || transcribes(episode)
@@ -157,6 +169,16 @@ class MimiHub @Inject constructor(
         }
     } catch (e: Exception) {
         Timber.i("mimi-hub segments unreachable: %s", e.message)
+        null
+    }
+
+    /** The hub's opening / closing credits for [uuid] (JSON); null if none yet, none coming, or unreachable. */
+    fun creditsJson(uuid: String): String? = try {
+        client.newCall(Request.Builder().url("$base/v1/episodes/$uuid.credits.json").build()).execute().use { r ->
+            if (r.isSuccessful) r.body.string() else null
+        }
+    } catch (e: Exception) {
+        Timber.i("mimi-hub credits unreachable: %s", e.message)
         null
     }
 

@@ -9,7 +9,7 @@ import org.junit.Test
 class MimiTranscriptFoldTest {
     private fun text(value: String, start: Long) = TranscriptEntry.Text(value, startTimeMs = start, endTimeMs = start + 1_000)
 
-    private val ad = MimiSegments.Segment(10_000, 20_000, isAd = true, label = "Indeed")
+    private val ad = MimiSegments.Segment(10_000, 20_000, MimiSegments.Kind.Ad, label = "Indeed")
     private val label: (MimiSegments.Segment) -> String = { "fold ${it.label}" }
 
     @Test

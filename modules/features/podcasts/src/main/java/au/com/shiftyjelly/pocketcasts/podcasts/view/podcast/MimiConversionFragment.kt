@@ -17,12 +17,14 @@ import au.com.shiftyjelly.pocketcasts.repositories.mimi.MimiConversion
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseDialogFragment
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
-/** Default / On / Off for this podcast's compression, transcripts and ad marks, or ad skipping. */
+/** Default / On / Off for this podcast's compression, transcripts and ad marks, or skipping its ads or credits. */
 internal class MimiConversionFragment : BaseDialogFragment() {
     enum class Target {
         Compression,
         Transcripts,
         SkipAds,
+        SkipOpening,
+        SkipClosing,
     }
 
     private val viewModel by viewModels<PodcastSettingsViewModel>({ requireParentFragment() })
@@ -45,16 +47,22 @@ internal class MimiConversionFragment : BaseDialogFragment() {
                 Target.Compression -> LR.string.podcast_settings_mimi_conversion
                 Target.Transcripts -> LR.string.podcast_settings_mimi_transcripts
                 Target.SkipAds -> LR.string.podcast_settings_mimi_skip_ads
+                Target.SkipOpening -> LR.string.podcast_settings_mimi_skip_opening
+                Target.SkipClosing -> LR.string.podcast_settings_mimi_skip_closing
             }
             val selectedOption = when (target) {
                 Target.Compression -> mimi?.compression
                 Target.Transcripts -> mimi?.transcription
                 Target.SkipAds -> mimi?.skipAds
+                Target.SkipOpening -> mimi?.skipOpening
+                Target.SkipClosing -> mimi?.skipClosing
             }
             val defaultVal = when (target) {
                 Target.Compression -> mimi?.compressesByDefault ?: true
                 Target.Transcripts -> mimi?.transcribesByDefault ?: true
                 Target.SkipAds -> mimi?.skipsAdsByDefault ?: true
+                Target.SkipOpening -> mimi?.skipsOpeningByDefault ?: false
+                Target.SkipClosing -> mimi?.skipsClosingByDefault ?: false
             }
             SelectedOptionColumn(
                 title = getString(titleId),
@@ -68,6 +76,8 @@ internal class MimiConversionFragment : BaseDialogFragment() {
                         Target.Compression -> viewModel.changeMimiCompression(option)
                         Target.Transcripts -> viewModel.changeMimiTranscription(option)
                         Target.SkipAds -> viewModel.changeMimiSkipAds(option)
+                        Target.SkipOpening -> viewModel.changeMimiSkipOpening(option)
+                        Target.SkipClosing -> viewModel.changeMimiSkipClosing(option)
                     }
                     dismiss()
                 },

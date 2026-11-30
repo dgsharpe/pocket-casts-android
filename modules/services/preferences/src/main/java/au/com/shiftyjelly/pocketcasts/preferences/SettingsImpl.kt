@@ -252,6 +252,18 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
+    override val mimiSkipOpeningCredits = UserSetting.BoolPref(
+        sharedPrefKey = "mimiSkipOpeningCredits",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val mimiSkipClosingCredits = UserSetting.BoolPref(
+        sharedPrefKey = "mimiSkipClosingCredits",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
     override val mimiDownloadOnStream = UserSetting.BoolPref(
         sharedPrefKey = "mimiDownloadOnStream",
         defaultValue = true,
