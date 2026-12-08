@@ -132,6 +132,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -193,6 +194,8 @@ open class PlaybackManager @Inject constructor(
         private const val UPDATE_EVERY = 5
         private const val MIMI_END_SLACK_MS = 10_000L // a skip ending this close to the end completes the episode
         private const val UPDATE_TIMER_POLL_TIME: Long = 1000
+        private const val MIMI_SKIP_TRIES = 3 // a scheduled skip that finds playback not quite there yet waits again
+        private const val MIMI_SKIP_MIN_WAIT_MS = 10L
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES = 30
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME = (MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES * 60 * 1000).toLong()
         private const val PAUSE_TIMER_DELAY = ((MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES + 1) * 60 * 1000).toLong()
@@ -1979,6 +1982,35 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+    private var mimiSkipJob: Job? = null
+
+    /**
+     * A mimi skip due before the next position tick is checked again the moment playback reaches its start, rather
+     * than up to a tick ([UPDATE_TIMER_POLL_TIME]) late: one timer per skip, nothing while none is due.
+     * [MimiSegments.toSkip] still decides, with the position then, so a pause, seek, speed change, cast or another
+     * episode by then just means no skip here (the ticks carry on as before).
+     */
+    private fun scheduleMimiSkip(episode: BaseEpisode, positionMs: Long) {
+        if (mimiSkipJob?.isActive == true || !isPlaying()) return
+        val speed = getPlaybackSpeed().takeIf { it > 0 } ?: 1.0
+        val windowMs = (UPDATE_TIMER_POLL_TIME * speed).toLong()
+        val startMs = mimiSegments.nextSkipStartMs(episode, positionMs, windowMs) ?: return
+        mimiSkipJob = launch {
+            var waitMs = ((startMs - positionMs) / speed).toLong()
+            repeat(MIMI_SKIP_TRIES) {
+                delay(waitMs.coerceAtLeast(MIMI_SKIP_MIN_WAIT_MS))
+                if (!isPlaying() || player?.isRemote != false || getCurrentEpisode()?.uuid != episode.uuid) return@launch
+                val nowMs = player?.getCurrentPositionMs()?.toLong()?.takeIf { it >= 0 } ?: return@launch
+                if (nowMs >= startMs) {
+                    mimiSegments.toSkip(episode, nowMs)?.let { skipMimiSegment(episode, it, nowMs) }
+                    return@launch
+                }
+                if (startMs - nowMs > windowMs) return@launch // (a seek back)
+                waitMs = ((startMs - nowMs) / speed).toLong()
+            }
+        }
+    }
+
     private suspend fun showToast(message: String) {
         withContext(Dispatchers.Main) {
             Toast.makeText(application, message, Toast.LENGTH_LONG).show()
@@ -2833,6 +2865,7 @@ open class PlaybackManager @Inject constructor(
                 skipMimiSegment(episode, skip, positionMs.toLong())
                 return
             }
+            scheduleMimiSkip(episode, positionMs.toLong())
         }
 
         val durationMs = player?.durationMs()
