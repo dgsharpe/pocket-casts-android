@@ -4,6 +4,7 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -12,6 +13,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import timber.log.Timber
@@ -35,8 +39,8 @@ class MimiSegments @Inject constructor(
     /** [autoSkip]: false for credits the hub marked "long" without confirming them (shown, never skipped). */
     data class Segment(val startMs: Long, val endMs: Long, val kind: Kind, val label: String, val autoSkip: Boolean = true)
 
-    /** What to jump past: one segment, or several back to back ([kinds]: theirs). */
-    data class Skip(val startMs: Long, val endMs: Long, val kinds: Set<Kind>, val label: String)
+    /** What to jump past in [episodeUuid]: one segment, or several back to back ([kinds]: theirs). */
+    data class Skip(val startMs: Long, val endMs: Long, val kinds: Set<Kind>, val label: String, val episodeUuid: String = "")
 
     private val dir = File(context.filesDir, "mimi_segments")
     private val cache = ConcurrentHashMap<String, List<Segment>>()
@@ -53,6 +57,14 @@ class MimiSegments @Inject constructor(
     @Volatile private var lastPositionMs = -1L
 
     @Volatile private var runStartMs = -1L // where playback last jumped to by a seek; -1: since it started on this episode
+
+    private val _manualSkip = MutableStateFlow<Skip?>(null)
+
+    /**
+     * The "Skip …" button the player and the notification offer ([offeredSkip]), kept up to date by PlaybackManager
+     * ([updateManualSkip]). Check its [Skip.episodeUuid] against what's playing: it can lag an episode change.
+     */
+    val manualSkip: StateFlow<Skip?> = _manualSkip.asStateFlow()
 
     /**
      * The segments for [uuid] (ads and self-promotion, then credits once they're here too), sorted by start, if
@@ -270,16 +282,63 @@ class MimiSegments @Inject constructor(
         if (!isPlayingMimi(episode)) return null
         val skippable = get(episode.uuid)?.filter { it.autoSkip && it.kind in kinds && it.startMs > runStartMs } ?: return null
         val first = skippable.firstOrNull { s -> s.startMs <= positionMs && positionMs < s.endMs - MIN_LEFT_MS } ?: return null
+        val skip = chain(episode.uuid, first, skippable)
+        lastPositionMs = skip.endMs
+        return skip
+    }
+
+    /** [first] and the [candidates] (sorted by start) that touch or overlap it, one after another, as one [Skip]. */
+    private fun chain(uuid: String, first: Segment, candidates: List<Segment>): Skip {
         var endMs = first.endMs
         val chained = mutableListOf(first)
-        for (s in skippable) { // (sorted by start)
+        for (s in candidates) {
             if (s !== first && s.startMs <= endMs + CHAIN_GAP_MS && s.endMs > endMs) {
                 endMs = s.endMs
                 chained += s
             }
         }
-        lastPositionMs = endMs
-        return Skip(first.startMs, endMs, chained.mapTo(mutableSetOf()) { it.kind }, chained.joinToString("; ") { it.label })
+        return Skip(first.startMs, endMs, chained.mapTo(mutableSetOf()) { it.kind }, chained.joinToString("; ") { it.label }, uuid)
+    }
+
+    /**
+     * The section a "Skip …" button should offer to jump past at [positionMs], per Settings › Advanced › Mimi › Skip
+     * button ([MimiSkipButtonMode]), or null. Only segments auto-skip leaves alone are offered, so it never races
+     * [toSkip]: of the kinds skipped for the show, ones seeking landed in ([onSeek]) and unconfirmed long ones; with
+     * [MimiSkipButtonMode.Ads] also any ad break, and with [MimiSkipButtonMode.AllMarked] any segment. Segments that
+     * would be offered or auto-skipped and touch it are jumped past with it. Changes nothing.
+     */
+    @Synchronized
+    fun offeredSkip(episode: BaseEpisode, positionMs: Long): Skip? {
+        val mode = settings.mimiSkipButton.value
+        if (mode == MimiSkipButtonMode.Off || !isPlayingMimi(episode)) return null
+        val segments = get(episode.uuid)?.takeIf { it.isNotEmpty() } ?: return null
+        val kinds = skipKinds(episode.podcastUuidOrNull())
+        val runStart = if (episode.uuid == lastUuid) runStartMs else -1L
+        fun autoSkipped(s: Segment) = s.autoSkip && s.kind in kinds && s.startMs > runStart
+        fun offered(s: Segment) = !autoSkipped(s) && when (mode) {
+            MimiSkipButtonMode.Off -> false
+            MimiSkipButtonMode.AutoSkipKinds -> s.kind in kinds
+            MimiSkipButtonMode.Ads -> s.kind in kinds || s.kind == Kind.Ad
+            MimiSkipButtonMode.AllMarked -> true
+        }
+        val first = segments.firstOrNull { offered(it) && it.startMs <= positionMs && positionMs < it.endMs - MIN_LEFT_MS }
+            ?: return null
+        return chain(episode.uuid, first, segments.filter { offered(it) || autoSkipped(it) })
+    }
+
+    /**
+     * Sets [manualSkip] to what [offeredSkip] says for [episode] at [positionMs]; none for no episode or while
+     * casting ([remote]: the cast device plays another timeline). Can read cached files: not on the main thread.
+     */
+    @Synchronized
+    fun updateManualSkip(episode: BaseEpisode?, positionMs: Long, remote: Boolean) {
+        _manualSkip.value = if (episode == null || remote || positionMs < 0) null else offeredSkip(episode, positionMs)
+    }
+
+    /** A "Skip …" button jumped [episodeUuid] to [endMs]: not a seek, so what follows is still run into. */
+    @Synchronized
+    fun onManualSkip(episodeUuid: String, endMs: Long) {
+        if (episodeUuid == lastUuid) lastPositionMs = endMs
     }
 
     /**

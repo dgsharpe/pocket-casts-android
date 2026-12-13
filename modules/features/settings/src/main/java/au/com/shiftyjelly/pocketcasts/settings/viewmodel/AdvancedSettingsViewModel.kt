@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.settings.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.SettingsAdvancedCacheEntirePlayingEpisodeEvent
@@ -109,6 +110,11 @@ class AdvancedSettingsViewModel @Inject constructor(
             settings.mimiSkipClosingCredits.set(it, updateModifiedAt = false)
             updateMimiState()
         },
+        skipButtonMode = settings.mimiSkipButton.value,
+        onSkipButtonModeChange = {
+            settings.mimiSkipButton.set(it, updateModifiedAt = false)
+            updateMimiState()
+        },
         trimTimelineChecked = settings.mimiTrimTimeline.value,
         onTrimTimelineChange = {
             settings.mimiTrimTimeline.set(it, updateModifiedAt = false)
@@ -200,6 +206,8 @@ class AdvancedSettingsViewModel @Inject constructor(
             val onSkipOpeningChange: (Boolean) -> Unit,
             val skipClosingChecked: Boolean,
             val onSkipClosingChange: (Boolean) -> Unit,
+            val skipButtonMode: MimiSkipButtonMode,
+            val onSkipButtonModeChange: (MimiSkipButtonMode) -> Unit,
             val trimTimelineChecked: Boolean,
             val onTrimTimelineChange: (Boolean) -> Unit,
             val downloadOnStreamChecked: Boolean,

@@ -4,6 +4,7 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import com.automattic.eventhorizon.EventHorizon
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,6 +47,7 @@ class AdvancedSettingsViewModelTest {
         whenever(settings.mimiSkipPromos).thenReturn(UserSetting.Mock(true, mock()))
         whenever(settings.mimiSkipOpeningCredits).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiSkipClosingCredits).thenReturn(UserSetting.Mock(false, mock()))
+        whenever(settings.mimiSkipButton).thenReturn(UserSetting.Mock(MimiSkipButtonMode.Off, mock()))
         whenever(settings.mimiDownloadOnStream).thenReturn(UserSetting.Mock(true, mock()))
         whenever(settings.mimiTrimTimeline).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiPrefetchOnlyOnWifi).thenReturn(UserSetting.Mock(true, mock()))

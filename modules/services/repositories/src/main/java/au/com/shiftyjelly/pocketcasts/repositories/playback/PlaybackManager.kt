@@ -138,6 +138,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
@@ -282,6 +283,7 @@ open class PlaybackManager @Inject constructor(
         bookmarkManager = bookmarkManager,
         browseTreeProvider = browseTreeProvider,
         applicationScope = applicationScope,
+        mimiManualSkip = mimiSegments.manualSkip,
     )
 
     val mediaSession: android.support.v4.media.session.MediaSessionCompat?
@@ -413,6 +415,14 @@ open class PlaybackManager @Inject constructor(
                 .collect { uuid ->
                     _streamHlsAvailable.value = uuid != null && alternateEnclosureManager.findForEpisode(uuid).firstHlsStreamUrl() != null
                 }
+        }
+
+        launch {
+            // the mimi "Skip …" button: every position tick, seek (paused too), episode change, stop or mode change
+            combine(playbackStateFlow, settings.mimiSkipButton.flow) { state, _ -> state }.collect { state ->
+                val episode = getCurrentEpisode()?.takeIf { it.uuid == state.episodeUuid }
+                mimiSegments.updateManualSkip(episode, state.positionMs.toLong(), remote = player?.isRemote == true)
+            }
         }
     }
 
@@ -1959,13 +1969,18 @@ open class PlaybackManager @Inject constructor(
      * completes it, as skipping forward past the end does: Up Next moves on, and the sleep timer's "end of episode"
      * still applies.
      */
-    private suspend fun skipMimiSegment(episode: BaseEpisode, skip: MimiSegments.Skip, positionMs: Long) {
+    private suspend fun skipMimiSegment(episode: BaseEpisode, skip: MimiSegments.Skip, positionMs: Long, manual: Boolean = false) {
         val durationMs = player?.durationMs()?.toLong() ?: 0L
         val toEnd = durationMs > 0 && skip.endMs >= durationMs - MIMI_END_SLACK_MS
         val targetMs = if (toEnd) durationMs else skip.endMs
         val skippedMs = targetMs - maxOf(skip.startMs, positionMs) // (marks that came late: some of it played)
         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skipping mimi segments %d-%d ms%s: %s", skip.startMs, skip.endMs, if (toEnd) " to the end" else "", skip.label)
-        statsManager.addTimeSavedAutoSkipping(skippedMs)
+        if (manual) {
+            statsManager.addTimeSavedSkipping(skippedMs)
+            mimiSegments.onManualSkip(episode.uuid, skip.endMs)
+        } else {
+            statsManager.addTimeSavedAutoSkipping(skippedMs)
+        }
         val message = when (skip.kinds.singleOrNull()) {
             MimiSegments.Kind.Ad -> LR.string.player_mimi_skipped_ad
             MimiSegments.Kind.Promo -> LR.string.player_mimi_skipped_promo
@@ -1980,6 +1995,24 @@ open class PlaybackManager @Inject constructor(
         } else {
             seekToTimeMsInternal(skip.endMs.toInt(), mimiSkip = true)
         }
+    }
+
+    /**
+     * The "Skip …" button for a mimi section ([MimiSegments.manualSkip]), from the player or the notification: jumps
+     * past what [MimiSegments.offeredSkip] offers now, if anything (the button can lag a tick), as an auto-skip would.
+     */
+    fun skipMimiSection(sourceView: SourceView = SourceView.UNKNOWN) {
+        launch { skipMimiSectionSuspend(sourceView) }
+    }
+
+    suspend fun skipMimiSectionSuspend(sourceView: SourceView = SourceView.UNKNOWN) {
+        val episode = getCurrentEpisode() ?: return
+        if (player?.isRemote == true) return // (the cast device plays the publisher's file: another timeline)
+        val positionMs = getCurrentTimeMs(episode = episode).toLong()
+        if (positionMs < 0) return
+        val skip = mimiSegments.offeredSkip(episode, positionMs) ?: return
+        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skip section tapped (%s)", sourceView.analyticsValue)
+        skipMimiSegment(episode, skip, positionMs, manual = true)
     }
 
     private var mimiSkipJob: Job? = null

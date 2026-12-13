@@ -27,6 +27,7 @@ import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.CallOnce
 import au.com.shiftyjelly.pocketcasts.compose.bars.ThemedTopAppBar
 import au.com.shiftyjelly.pocketcasts.compose.components.FormFieldDialog
+import au.com.shiftyjelly.pocketcasts.compose.components.SettingRadioDialogRow
 import au.com.shiftyjelly.pocketcasts.compose.components.SettingRow
 import au.com.shiftyjelly.pocketcasts.compose.components.SettingRowToggle
 import au.com.shiftyjelly.pocketcasts.compose.components.SettingSection
@@ -34,6 +35,7 @@ import au.com.shiftyjelly.pocketcasts.compose.components.SettingsSection
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP50
 import au.com.shiftyjelly.pocketcasts.compose.preview.ThemePreviewParameterProvider
 import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import au.com.shiftyjelly.pocketcasts.settings.viewmodel.AdvancedSettingsViewModel
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
@@ -156,6 +158,15 @@ fun AdvancedSettingsView(
                         secondaryText = stringResource(LR.string.settings_advanced_mimi_skip_closing_summary),
                         isChecked = state.mimiState.skipClosingChecked,
                         onCheckedChange = state.mimiState.onSkipClosingChange,
+                    )
+                    val skipButtonLabels = MimiSkipButtonMode.entries.associateWith { stringResource(it.titleRes) }
+                    SettingRadioDialogRow(
+                        primaryText = stringResource(LR.string.settings_advanced_mimi_skip_button),
+                        secondaryText = stringResource(state.mimiState.skipButtonMode.titleRes),
+                        options = MimiSkipButtonMode.entries,
+                        savedOption = state.mimiState.skipButtonMode,
+                        optionToLocalisedString = { skipButtonLabels.getValue(it) },
+                        onSave = state.mimiState.onSkipButtonModeChange,
                     )
                     MimiSwitchRow(
                         primaryText = stringResource(LR.string.settings_advanced_mimi_trim_timeline),
@@ -373,6 +384,8 @@ private fun AdvancedSettingsPreview(
                     onSkipOpeningChange = {},
                     skipClosingChecked = false,
                     onSkipClosingChange = {},
+                    skipButtonMode = MimiSkipButtonMode.Off,
+                    onSkipButtonModeChange = {},
                     trimTimelineChecked = false,
                     onTrimTimelineChange = {},
                     downloadOnStreamChecked = true,

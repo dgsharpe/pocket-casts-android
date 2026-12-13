@@ -110,6 +110,7 @@ internal class Media3SessionCallback(
             .add(SessionCommand(APP_ACTION_CHANGE_SPEED, Bundle.EMPTY))
             .add(SessionCommand(APP_ACTION_ARCHIVE, Bundle.EMPTY))
             .add(SessionCommand(APP_ACTION_PLAY_NEXT, Bundle.EMPTY))
+            .add(SessionCommand(APP_ACTION_SKIP_SECTION, Bundle.EMPTY))
             .add(SessionCommand(SessionCommand.COMMAND_CODE_SESSION_SET_RATING))
             .build()
 
@@ -131,6 +132,10 @@ internal class Media3SessionCallback(
 
             APP_ACTION_SKIP_FWD -> launchCommandFuture("Skip forward") {
                 playbackManager.skipForwardSuspend(sourceView = skipSource)
+            }
+
+            APP_ACTION_SKIP_SECTION -> launchCommandFuture("Skip mimi section") {
+                playbackManager.skipMimiSectionSuspend(sourceView = skipSource)
             }
 
             APP_ACTION_MARK_AS_PLAYED -> launchCommandFuture("Mark as played") { actions.markAsPlayedSuspend() }
