@@ -45,6 +45,7 @@ class MimiSegments @Inject constructor(
     private val lastAttempt = ConcurrentHashMap<String, Long>()
     private val lastCreditsAttempt = ConcurrentHashMap<String, Long>()
     private val summaryChecked = ConcurrentHashMap<String, Long>()
+    private val refreshed = ConcurrentHashMap.newKeySet<String>() // cached files from before SPANS, asked for again
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var lastUuid: String? = null
@@ -67,8 +68,10 @@ class MimiSegments @Inject constructor(
         cache[uuid]?.let { return it }
         val file = File(dir, "$uuid.json")
         if (file.exists()) {
-            parse(file.readText())?.let { segments ->
+            val text = file.readText()
+            parse(text)?.let { segments ->
                 cache[uuid] = segments
+                if (isOld(text) && refreshed.add(uuid)) fetchAsync(uuid) // (kept until a newer one is here)
                 return segments
             }
         }
@@ -81,8 +84,10 @@ class MimiSegments @Inject constructor(
         credits[uuid]?.let { return it }
         val file = File(dir, "$uuid.credits.json")
         if (file.exists()) {
-            parse(file.readText(), credits = true)?.let { segments ->
+            val text = file.readText()
+            parse(text, credits = true)?.let { segments ->
                 credits[uuid] = segments
+                if (isOld(text) && refreshed.add("$uuid.credits")) fetchCreditsAsync(uuid) // (kept until replaced)
                 return segments
             }
         }
@@ -158,6 +163,16 @@ class MimiSegments @Inject constructor(
             credits[uuid] = segments
             Timber.i("mimi: %d credits segments for %s", segments.size, uuid)
         }
+    }
+
+    /**
+     * A file from before the hub's current rule for where skips start ([SPANS]: just after the words before them,
+     * not at their first word). The hub has brought its copies up to date, so a cached one is fetched again once.
+     */
+    private fun isOld(text: String) = try {
+        JSONObject(text).optInt("spans", 1) < SPANS
+    } catch (e: Exception) {
+        false
     }
 
     /** [credits]: a `.credits.json` (kinds "opening" / "closing"; others dropped), else a `.segments.json` (any kind
@@ -241,6 +256,7 @@ class MimiSegments @Inject constructor(
      * in the position for seeks it wasn't told of). Skippable segments that touch or overlap it (closing credits,
      * then a post-roll ad break) are jumped past with it, in one go.
      */
+    @Synchronized
     fun toSkip(episode: BaseEpisode, positionMs: Long): Skip? {
         if (episode.uuid != lastUuid) {
             runStartMs = -1L
@@ -266,8 +282,24 @@ class MimiSegments @Inject constructor(
         return Skip(first.startMs, endMs, chained.mapTo(mutableSetOf()) { it.kind }, chained.joinToString("; ") { it.label })
     }
 
+    /**
+     * Where the next skip [toSkip] would make starts, if playback from [positionMs] reaches it within [withinMs] of
+     * playback (before the next position tick), so PlaybackManager can ask [toSkip] again right then instead of up to
+     * a tick late. Null if none is due by then. Changes nothing: [toSkip] still decides, with the position then.
+     */
+    @Synchronized
+    fun nextSkipStartMs(episode: BaseEpisode, positionMs: Long, withinMs: Long): Long? {
+        if (episode.uuid != lastUuid) return null // ([toSkip] hasn't seen it yet: the next tick will)
+        val kinds = skipKinds(episode.podcastUuidOrNull())
+        if (kinds.isEmpty() || !isPlayingMimi(episode)) return null
+        return get(episode.uuid)?.firstOrNull {
+            it.autoSkip && it.kind in kinds && it.startMs > runStartMs && it.startMs > positionMs && it.startMs <= positionMs + withinMs
+        }?.startMs
+    }
+
     /** A seek to [positionMs] of [episodeUuid]: told apart from resuming there, which the position alone can't do when
      * it's the first thing to happen to the episode (a seek while paused, right after the app started). */
+    @Synchronized
     fun onSeek(episodeUuid: String, positionMs: Long) {
         lastUuid = episodeUuid
         lastPositionMs = positionMs
@@ -282,5 +314,6 @@ class MimiSegments @Inject constructor(
         const val MAX_TICK_MS = 6_000L // 1 s ticks at up to 5x speed
         const val MAX_STEP_BACK_MS = 1_000L // less isn't a seek (those come by onSeek)
         const val MIN_LEFT_MS = 1_000L
+        const val SPANS = 2 // the hub's "spans": its rule for where skips start (neural_audio/hub/segments.py)
     }
 }

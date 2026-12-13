@@ -13,6 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -254,5 +257,53 @@ class MimiSegmentsTest {
         assertEquals(setOf(MimiSegments.Kind.Ad, MimiSegments.Kind.ClosingCredits), segments.skipKinds(null))
         whenever(mimiHub.skipsClosingPodcast("p1")).thenReturn(false)
         assertEquals(setOf(MimiSegments.Kind.Ad), segments.skipKinds("p1"))
+    }
+
+    @Test
+    fun `tells when a skip is due before the next tick, and it fires right at its start`() {
+        play(598_500)
+        assertNull(segments.nextSkipStartMs(episode, 598_500, 1_000)) // 1.5 s away: the next tick
+        play(599_300)
+        assertEquals(600_000L, segments.nextSkipStartMs(episode, 599_300, 1_000))
+        assertNull(segments.nextSkipStartMs(episode, 599_300, 500)) // (faster playback: a wider window)
+        assertEquals("mid-roll", segments.toSkip(episode, 600_000)?.label)
+        assertNull(segments.toSkip(episode, 600_400)) // once
+    }
+
+    @Test
+    fun `no skip is due for kinds not skipped, an episode not yet ticked, or a segment seeked past`() {
+        play(999_300)
+        assertNull(segments.nextSkipStartMs(episode, 999_300, 1_000)) // the promo: promos aren't skipped
+        val e5 = episode.copy(uuid = "e5", downloadedFilePath = "/somewhere/e5.mimi")
+        assertNull(segments.nextSkipStartMs(e5, 0, 1_000))
+        segments.onSeek("e1", 600_500) // into the mid-roll: it plays
+        assertNull(segments.nextSkipStartMs(episode, 600_500, 100_000))
+    }
+
+    @Test
+    fun `a cached file from before the hub's current starts is used, and fetched again once`() {
+        whenever(mimiHub.isEnabled).thenReturn(true)
+        whenever(mimiHub.segmentsJson("e1")).thenReturn(
+            """{"spans": 2, "segments": [{"start": 598.0, "end": 700.0, "kind": "ad", "label": "mid-roll, sooner"}]}""",
+        )
+        assertEquals(600_000L, segments.get("e1")?.first { it.label == "mid-roll" }?.startMs) // meanwhile: the old one
+        val deadline = System.currentTimeMillis() + 5_000
+        while (segments.get("e1")?.singleOrNull()?.label != "mid-roll, sooner" && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(598_000L, segments.get("e1")?.single()?.startMs)
+        val cached = File(RuntimeEnvironment.getApplication().filesDir, "mimi_segments/e1.json").readText()
+        assertEquals(true, cached.contains("mid-roll, sooner"))
+        verify(mimiHub, times(1)).segmentsJson("e1")
+    }
+
+    @Test
+    fun `a cached file with the hub's current starts isn't fetched again`() {
+        val dir = File(RuntimeEnvironment.getApplication().filesDir, "mimi_segments")
+        dir.resolve("e6.json").writeText("""{"spans": 2, "segments": [{"start": 10.0, "end": 40.0, "kind": "ad"}]}""")
+        whenever(mimiHub.isEnabled).thenReturn(true)
+        assertEquals(10_000L, segments.get("e6")?.single()?.startMs)
+        Thread.sleep(200)
+        verify(mimiHub, never()).segmentsJson("e6")
     }
 }
