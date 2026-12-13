@@ -72,6 +72,8 @@ class PodcastSettingsViewModel @AssistedInject constructor(
     private val mimiCompressionFlow = MutableStateFlow(mimiHub.compressionFor(podcastUuid))
     private val mimiTranscriptionFlow = MutableStateFlow(mimiHub.transcriptionFor(podcastUuid))
     private val mimiSkipAdsFlow = MutableStateFlow(mimiHub.skipAdsFor(podcastUuid))
+    private val mimiSkipOpeningFlow = MutableStateFlow(mimiHub.skipOpeningFor(podcastUuid))
+    private val mimiSkipClosingFlow = MutableStateFlow(mimiHub.skipClosingFor(podcastUuid))
     private val mimiBacklogFlow = MutableStateFlow<MimiHub.BacklogJob?>(null)
 
     /** This podcast's backlog job on the server: now, then every 10 s while one runs (the dialog calls it too). */
@@ -150,8 +152,18 @@ class PodcastSettingsViewModel @AssistedInject constructor(
             mimiSkipAdsFlow,
             settings.mimiSkipAds.flow,
             mimiBacklogFlow,
-        ) { mimi, skipAds, skipsAdsByDefault, backlog ->
-            mimi.copy(
+            combine(
+                mimiSkipOpeningFlow,
+                settings.mimiSkipOpeningCredits.flow,
+                mimiSkipClosingFlow,
+                settings.mimiSkipClosingCredits.flow,
+            ) { opening, opensByDefault, closing, closesByDefault ->
+                { m: MimiChoices ->
+                    m.copy(skipOpening = opening, skipsOpeningByDefault = opensByDefault, skipClosing = closing, skipsClosingByDefault = closesByDefault)
+                }
+            },
+        ) { mimi, skipAds, skipsAdsByDefault, backlog, withCredits ->
+            withCredits(mimi).copy(
                 skipAds = skipAds,
                 skipsAdsByDefault = skipsAdsByDefault,
                 hubEnabled = mimiHub.isEnabled,
@@ -227,6 +239,16 @@ class PodcastSettingsViewModel @AssistedInject constructor(
     fun changeMimiSkipAds(value: MimiConversion) {
         mimiHub.setSkipAds(podcastUuid, value)
         mimiSkipAdsFlow.value = value
+    }
+
+    fun changeMimiSkipOpening(value: MimiConversion) {
+        mimiHub.setSkipOpening(podcastUuid, value)
+        mimiSkipOpeningFlow.value = value
+    }
+
+    fun changeMimiSkipClosing(value: MimiConversion) {
+        mimiHub.setSkipClosing(podcastUuid, value)
+        mimiSkipClosingFlow.value = value
     }
 
     fun changeAddToUpNext(mode: Podcast.AutoAddUpNext) {
@@ -543,6 +565,10 @@ class PodcastSettingsViewModel @AssistedInject constructor(
         val transcribesByDefault: Boolean = true,
         val skipAds: MimiConversion = MimiConversion.Default,
         val skipsAdsByDefault: Boolean = true,
+        val skipOpening: MimiConversion = MimiConversion.Default,
+        val skipsOpeningByDefault: Boolean = false,
+        val skipClosing: MimiConversion = MimiConversion.Default,
+        val skipsClosingByDefault: Boolean = false,
         val hubEnabled: Boolean = false,
         /** This podcast's newest backlog on the Mimi server (Convert episodes on Mimi server). */
         val backlog: MimiHub.BacklogJob? = null,

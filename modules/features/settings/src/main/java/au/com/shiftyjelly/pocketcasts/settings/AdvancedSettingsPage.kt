@@ -146,6 +146,18 @@ fun AdvancedSettingsView(
                         onCheckedChange = state.mimiState.onSkipPromosChange,
                     )
                     MimiSwitchRow(
+                        primaryText = stringResource(LR.string.settings_advanced_mimi_skip_opening),
+                        secondaryText = stringResource(LR.string.settings_advanced_mimi_skip_opening_summary),
+                        isChecked = state.mimiState.skipOpeningChecked,
+                        onCheckedChange = state.mimiState.onSkipOpeningChange,
+                    )
+                    MimiSwitchRow(
+                        primaryText = stringResource(LR.string.settings_advanced_mimi_skip_closing),
+                        secondaryText = stringResource(LR.string.settings_advanced_mimi_skip_closing_summary),
+                        isChecked = state.mimiState.skipClosingChecked,
+                        onCheckedChange = state.mimiState.onSkipClosingChange,
+                    )
+                    MimiSwitchRow(
                         primaryText = stringResource(LR.string.settings_advanced_mimi_trim_timeline),
                         secondaryText = stringResource(LR.string.settings_advanced_mimi_trim_timeline_summary),
                         isChecked = state.mimiState.trimTimelineChecked,
@@ -357,6 +369,10 @@ private fun AdvancedSettingsPreview(
                     onSkipAdsChange = {},
                     skipPromosChecked = true,
                     onSkipPromosChange = {},
+                    skipOpeningChecked = false,
+                    onSkipOpeningChange = {},
+                    skipClosingChecked = false,
+                    onSkipClosingChange = {},
                     trimTimelineChecked = false,
                     onTrimTimelineChange = {},
                     downloadOnStreamChecked = true,

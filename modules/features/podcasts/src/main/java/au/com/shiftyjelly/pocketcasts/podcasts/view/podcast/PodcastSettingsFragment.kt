@@ -100,6 +100,8 @@ class PodcastSettingsFragment :
                 onChangeMimiConversion = { showMimiConversionDialog(MimiConversionFragment.Target.Compression) },
                 onChangeMimiTranscription = { showMimiConversionDialog(MimiConversionFragment.Target.Transcripts) },
                 onChangeMimiSkipAds = { showMimiConversionDialog(MimiConversionFragment.Target.SkipAds) },
+                onChangeMimiSkipOpening = { showMimiConversionDialog(MimiConversionFragment.Target.SkipOpening) },
+                onChangeMimiSkipClosing = { showMimiConversionDialog(MimiConversionFragment.Target.SkipClosing) },
                 onConvertMimiBacklog = ::showMimiBacklogDialog,
                 onDecrementPlaybackSpeed = viewModel::decrementPlaybackSpeed,
                 onIncrementPlaybackSpeed = viewModel::incrementPlaybackSpeed,

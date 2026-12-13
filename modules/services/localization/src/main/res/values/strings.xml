@@ -2036,6 +2036,8 @@
     <string name="podcast_settings_mimi_conversion" translatable="false">Compress with Mimi</string>
     <string name="podcast_settings_mimi_transcripts" translatable="false">Transcripts and ad marks</string>
     <string name="podcast_settings_mimi_skip_ads" translatable="false">Skip ads</string>
+    <string name="podcast_settings_mimi_skip_opening" translatable="false">Skip opening credits</string>
+    <string name="podcast_settings_mimi_skip_closing" translatable="false">Skip closing credits</string>
     <string name="podcast_settings_mimi_backlog" translatable="false">Convert episodes on Mimi server</string>
     <string name="podcast_settings_mimi_backlog_summary" translatable="false">All, the latest few, or a date range: many at once</string>
     <string name="podcast_settings_mimi_backlog_running" translatable="false">Converting: %1$d of %2$d done</string>
@@ -2068,6 +2070,10 @@
     <string name="settings_advanced_mimi_skip_ads_summary" translatable="false">Jump over ad breaks the Mimi server found in the transcript. Works for episodes played as .mimi; seek back into an ad to hear it.</string>
     <string name="settings_advanced_mimi_skip_promos" translatable="false">Skip self-promotion</string>
     <string name="settings_advanced_mimi_skip_promos_summary" translatable="false">Also jump over the show\'s own plugs: memberships, tours and events, merch, newsletters.</string>
+    <string name="settings_advanced_mimi_skip_opening" translatable="false">Skip opening credits</string>
+    <string name="settings_advanced_mimi_skip_opening_summary" translatable="false">Jump over a show\'s title sequence (its theme and standard opening announcement) the Mimi server found. Default for every podcast; set a podcast\'s own in its settings.</string>
+    <string name="settings_advanced_mimi_skip_closing" translatable="false">Skip closing credits</string>
+    <string name="settings_advanced_mimi_skip_closing_summary" translatable="false">Jump over the closing credits the Mimi server found; at the end of an episode, that finishes it. Default for every podcast; set a podcast\'s own in its settings.</string>
     <string name="settings_advanced_mimi_download_on_stream" translatable="false">Download when streaming</string>
     <string name="settings_advanced_mimi_download_on_stream_summary" translatable="false">Playing an episode as .mimi (about 2 MB an hour) also downloads it, so it keeps playing and seeking without a connection.</string>
     <string name="settings_advanced_mimi_prefetch_wifi_only" translatable="false">Prefetch only on Wi-Fi</string>
@@ -2087,8 +2093,13 @@
     <string name="mimi_send_to_server_unreachable" translatable="false">Couldn\'t send to the Mimi server</string>
     <string name="transcript_mimi_ad_break" translatable="false">Ad break</string>
     <string name="transcript_mimi_self_promotion" translatable="false">Self-promotion</string>
+    <string name="transcript_mimi_opening_credits" translatable="false">Opening credits</string>
+    <string name="transcript_mimi_closing_credits" translatable="false">Closing credits</string>
     <string name="player_mimi_skipped_ad" translatable="false">Skipped ad break (%d s)</string>
     <string name="player_mimi_skipped_promo" translatable="false">Skipped self-promotion (%d s)</string>
+    <string name="player_mimi_skipped_opening" translatable="false">Skipped opening credits (%d s)</string>
+    <string name="player_mimi_skipped_closing" translatable="false">Skipped closing credits (%d s)</string>
+    <string name="player_mimi_skipped" translatable="false">Skipped %d s</string>
     <string name="settings_advanced_mimi_hub_url" translatable="false">Mimi converter URL</string>
     <string name="settings_advanced_mimi_openrouter_key" translatable="false">OpenRouter key for ad detection</string>
     <string name="settings_advanced_mimi_openrouter_key_none" translatable="false">None: the Mimi server\'s own. A server without one (e.g. on Modal) uses this key, sent with each conversion and kept only in its memory. Save blank to remove.</string>

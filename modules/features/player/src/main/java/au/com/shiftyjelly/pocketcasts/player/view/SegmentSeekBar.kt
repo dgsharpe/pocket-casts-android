@@ -39,7 +39,12 @@ class SegmentSeekBar @JvmOverloads constructor(
             val a = left + width * (s.startMs / maxMs).coerceIn(0f, 1f)
             val b = left + width * (s.endMs / maxMs).coerceIn(0f, 1f)
             if (b - a < 1f) continue
-            paint.color = if (s.isAd) AD_COLOR else PROMO_COLOR
+            paint.color = when (s.kind) {
+                MimiSegments.Kind.Ad -> AD_COLOR
+                MimiSegments.Kind.Promo -> PROMO_COLOR
+                MimiSegments.Kind.OpeningCredits -> OPENING_COLOR
+                MimiSegments.Kind.ClosingCredits -> CLOSING_COLOR
+            }
             canvas.drawRoundRect(a, centerY - barHeight / 2, b, centerY + barHeight / 2, barHeight / 2, barHeight / 2, paint)
         }
         // the thumb again, on top of the segments (placed as AbsSeekBar.drawThumb places it)
@@ -54,5 +59,7 @@ class SegmentSeekBar @JvmOverloads constructor(
     private companion object {
         const val AD_COLOR = 0xFF00D400.toInt() // SponsorBlock's "sponsor" green
         const val PROMO_COLOR = 0xFFFFD000.toInt() // ~ its "self-promotion" yellow
+        const val OPENING_COLOR = 0xFF00FFFF.toInt() // its "intermission / intro" cyan
+        const val CLOSING_COLOR = 0xFF0202ED.toInt() // its "endcards / credits" blue
     }
 }

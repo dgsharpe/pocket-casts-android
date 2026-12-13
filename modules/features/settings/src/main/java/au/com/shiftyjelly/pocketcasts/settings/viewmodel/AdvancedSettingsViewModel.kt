@@ -99,6 +99,16 @@ class AdvancedSettingsViewModel @Inject constructor(
             settings.mimiSkipPromos.set(it, updateModifiedAt = false)
             updateMimiState()
         },
+        skipOpeningChecked = settings.mimiSkipOpeningCredits.value,
+        onSkipOpeningChange = {
+            settings.mimiSkipOpeningCredits.set(it, updateModifiedAt = false)
+            updateMimiState()
+        },
+        skipClosingChecked = settings.mimiSkipClosingCredits.value,
+        onSkipClosingChange = {
+            settings.mimiSkipClosingCredits.set(it, updateModifiedAt = false)
+            updateMimiState()
+        },
         trimTimelineChecked = settings.mimiTrimTimeline.value,
         onTrimTimelineChange = {
             settings.mimiTrimTimeline.set(it, updateModifiedAt = false)
@@ -186,6 +196,10 @@ class AdvancedSettingsViewModel @Inject constructor(
             val onSkipAdsChange: (Boolean) -> Unit,
             val skipPromosChecked: Boolean,
             val onSkipPromosChange: (Boolean) -> Unit,
+            val skipOpeningChecked: Boolean,
+            val onSkipOpeningChange: (Boolean) -> Unit,
+            val skipClosingChecked: Boolean,
+            val onSkipClosingChange: (Boolean) -> Unit,
             val trimTimelineChecked: Boolean,
             val onTrimTimelineChange: (Boolean) -> Unit,
             val downloadOnStreamChecked: Boolean,

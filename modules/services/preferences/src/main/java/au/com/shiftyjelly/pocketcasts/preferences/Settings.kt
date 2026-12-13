@@ -349,6 +349,12 @@ interface Settings {
     /** Skip the show's self-promotion mimi-hub found in the transcript (memberships, tours, merch…). */
     val mimiSkipPromos: UserSetting<Boolean>
 
+    /** Skip a show's opening credits (its title sequence) mimi-hub found, unless a podcast's own setting says otherwise. */
+    val mimiSkipOpeningCredits: UserSetting<Boolean>
+
+    /** Skip a show's closing credits mimi-hub found, unless a podcast's own setting says otherwise. */
+    val mimiSkipClosingCredits: UserSetting<Boolean>
+
     /** Also download an episode streamed as mimi-hub `.mimi` (~2 MB/hour), so it plays and seeks offline. */
     val mimiDownloadOnStream: UserSetting<Boolean>
 

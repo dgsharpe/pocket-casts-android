@@ -191,6 +191,7 @@ open class PlaybackManager @Inject constructor(
 
     companion object {
         private const val UPDATE_EVERY = 5
+        private const val MIMI_END_SLACK_MS = 10_000L // a skip ending this close to the end completes the episode
         private const val UPDATE_TIMER_POLL_TIME: Long = 1000
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES = 30
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME = (MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES * 60 * 1000).toLong()
@@ -1949,14 +1950,33 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
-    /** Jumps past an ad break or self-promotion that mimi-hub found (Settings › Advanced › Mimi). */
-    private suspend fun skipMimiSegment(segment: MimiSegments.Segment, positionMs: Long) {
-        val skippedMs = segment.endMs - maxOf(segment.startMs, positionMs) // (marks that came late: some of it played)
-        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skipping mimi segment %d-%d ms: %s", segment.startMs, segment.endMs, segment.label)
-        seekToTimeMsInternal(segment.endMs.toInt(), mimiSkip = true)
+    /**
+     * Jumps past an ad break, self-promotion or credits that mimi-hub found (Settings › Advanced › Mimi, and a
+     * podcast's own settings). One that runs to the end of the episode (closing credits, then the post-roll ads)
+     * completes it, as skipping forward past the end does: Up Next moves on, and the sleep timer's "end of episode"
+     * still applies.
+     */
+    private suspend fun skipMimiSegment(episode: BaseEpisode, skip: MimiSegments.Skip, positionMs: Long) {
+        val durationMs = player?.durationMs()?.toLong() ?: 0L
+        val toEnd = durationMs > 0 && skip.endMs >= durationMs - MIMI_END_SLACK_MS
+        val targetMs = if (toEnd) durationMs else skip.endMs
+        val skippedMs = targetMs - maxOf(skip.startMs, positionMs) // (marks that came late: some of it played)
+        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skipping mimi segments %d-%d ms%s: %s", skip.startMs, skip.endMs, if (toEnd) " to the end" else "", skip.label)
         statsManager.addTimeSavedAutoSkipping(skippedMs)
-        val message = if (segment.isAd) LR.string.player_mimi_skipped_ad else LR.string.player_mimi_skipped_promo
+        val message = when (skip.kinds.singleOrNull()) {
+            MimiSegments.Kind.Ad -> LR.string.player_mimi_skipped_ad
+            MimiSegments.Kind.Promo -> LR.string.player_mimi_skipped_promo
+            MimiSegments.Kind.OpeningCredits -> LR.string.player_mimi_skipped_opening
+            MimiSegments.Kind.ClosingCredits -> LR.string.player_mimi_skipped_closing
+            null -> LR.string.player_mimi_skipped
+        }
         showToast(application.getString(message, (skippedMs / 1000).toInt()))
+        if (toEnd) {
+            // (its own coroutine: completing cancels the position timer this is called from)
+            launch { onCompletion(episode.uuid) }
+        } else {
+            seekToTimeMsInternal(skip.endMs.toInt(), mimiSkip = true)
+        }
     }
 
     private suspend fun showToast(message: String) {
@@ -2807,9 +2827,12 @@ open class PlaybackManager @Inject constructor(
         }
 
         mimiSegments.onPlaying(episode.uuid)
-        mimiSegments.toSkip(episode, positionMs.toLong())?.let { segment ->
-            skipMimiSegment(segment, positionMs.toLong())
-            return
+        // (not while casting: the cast device plays the publisher's file, whose timeline isn't the hub's)
+        if (player?.isRemote != true) {
+            mimiSegments.toSkip(episode, positionMs.toLong())?.let { skip ->
+                skipMimiSegment(episode, skip, positionMs.toLong())
+                return
+            }
         }
 
         val durationMs = player?.durationMs()

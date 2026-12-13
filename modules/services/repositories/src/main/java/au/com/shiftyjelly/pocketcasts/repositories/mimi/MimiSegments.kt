@@ -17,8 +17,9 @@ import org.json.JSONObject
 import timber.log.Timber
 
 /**
- * Ads and self-promotion that mimi-hub found in an episode's transcript (neural_audio/hub/segments.py), for
- * PlaybackManager to skip. Cached on disk so downloaded episodes skip them offline too.
+ * Ads, self-promotion and opening / closing credits that mimi-hub found in an episode's transcript
+ * (neural_audio/hub/segments.py), for PlaybackManager to skip. Cached on disk so downloaded episodes skip them offline
+ * too. The credits come in a file of their own (`.credits.json`), a little after the ads.
  *
  * The times are on the timeline of the hub's `.mimi`, so they only apply while that is what plays: a fresh copy
  * of the original enclosure can carry different dynamically inserted ads.
@@ -29,11 +30,20 @@ class MimiSegments @Inject constructor(
     private val settings: Settings,
     private val mimiHub: MimiHub,
 ) {
-    data class Segment(val startMs: Long, val endMs: Long, val isAd: Boolean, val label: String)
+    enum class Kind { Ad, Promo, OpeningCredits, ClosingCredits }
+
+    /** [autoSkip]: false for credits the hub marked "long" without confirming them (shown, never skipped). */
+    data class Segment(val startMs: Long, val endMs: Long, val kind: Kind, val label: String, val autoSkip: Boolean = true)
+
+    /** What to jump past: one segment, or several back to back ([kinds]: theirs). */
+    data class Skip(val startMs: Long, val endMs: Long, val kinds: Set<Kind>, val label: String)
 
     private val dir = File(context.filesDir, "mimi_segments")
     private val cache = ConcurrentHashMap<String, List<Segment>>()
+    private val credits = ConcurrentHashMap<String, List<Segment>>()
+    private val noCredits = ConcurrentHashMap.newKeySet<String>() // the hub said none are coming (this session)
     private val lastAttempt = ConcurrentHashMap<String, Long>()
+    private val lastCreditsAttempt = ConcurrentHashMap<String, Long>()
     private val summaryChecked = ConcurrentHashMap<String, Long>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -43,8 +53,17 @@ class MimiSegments @Inject constructor(
 
     @Volatile private var runStartMs = -1L // where playback last jumped to by a seek; -1: since it started on this episode
 
-    /** The segments for [uuid] if known; otherwise null and they're fetched in the background. */
+    /**
+     * The segments for [uuid] (ads and self-promotion, then credits once they're here too), sorted by start, if
+     * known; otherwise null and they're fetched in the background.
+     */
     fun get(uuid: String): List<Segment>? {
+        val ads = ads(uuid) ?: return null
+        val credits = credits(uuid)
+        return if (credits.isEmpty()) ads else (ads + credits).sortedBy { it.startMs }
+    }
+
+    private fun ads(uuid: String): List<Segment>? {
         cache[uuid]?.let { return it }
         val file = File(dir, "$uuid.json")
         if (file.exists()) {
@@ -55,6 +74,20 @@ class MimiSegments @Inject constructor(
         }
         fetchAsync(uuid)
         return null
+    }
+
+    /** [uuid]'s credits; empty until they're here (fetched in the background after the ads, which come first). */
+    private fun credits(uuid: String): List<Segment> {
+        credits[uuid]?.let { return it }
+        val file = File(dir, "$uuid.credits.json")
+        if (file.exists()) {
+            parse(file.readText(), credits = true)?.let { segments ->
+                credits[uuid] = segments
+                return segments
+            }
+        }
+        fetchCreditsAsync(uuid)
+        return emptyList()
     }
 
     /**
@@ -96,21 +129,72 @@ class MimiSegments @Inject constructor(
         }
     }
 
-    private fun parse(text: String): List<Segment>? = try {
+    /**
+     * Credits, a minute or so after the ads: asked for at most every [CREDITS_RETRY_MS] while the episode is in use,
+     * until they're here or the hub says none are coming (credits off there, failed, or not for this episode).
+     */
+    private fun fetchCreditsAsync(uuid: String) {
+        if (!mimiHub.isEnabled || uuid in noCredits) return
+        val now = System.currentTimeMillis()
+        val previous = lastCreditsAttempt.put(uuid, now)
+        if (previous != null && now - previous < CREDITS_RETRY_MS) {
+            lastCreditsAttempt[uuid] = previous
+            return
+        }
+        scope.launch {
+            val text = mimiHub.creditsJson(uuid)
+            if (text == null) {
+                val state = mimiHub.status(uuid)?.optString("credits_state")
+                if (state != null && state != "pending") noCredits.add(uuid) // (null: the hub is unreachable)
+                return@launch
+            }
+            val segments = parse(text, credits = true) ?: return@launch
+            try {
+                dir.mkdirs()
+                File(dir, "$uuid.credits.json").writeText(text)
+            } catch (e: Exception) {
+                Timber.w(e, "mimi: could not cache credits of %s", uuid)
+            }
+            credits[uuid] = segments
+            Timber.i("mimi: %d credits segments for %s", segments.size, uuid)
+        }
+    }
+
+    /** [credits]: a `.credits.json` (kinds "opening" / "closing"; others dropped), else a `.segments.json` (any kind
+     * but "promo" is an ad). */
+    private fun parse(text: String, credits: Boolean = false): List<Segment>? = try {
         val array = JSONObject(text).getJSONArray("segments")
-        (0 until array.length()).map { k ->
+        (0 until array.length()).mapNotNull { k ->
             val s = array.getJSONObject(k)
+            val kind = when (s.optString("kind")) {
+                "promo" -> if (credits) null else Kind.Promo
+                "opening" -> if (credits) Kind.OpeningCredits else Kind.Ad
+                "closing" -> if (credits) Kind.ClosingCredits else Kind.Ad
+                else -> if (credits) null else Kind.Ad
+            } ?: return@mapNotNull null
             Segment(
                 startMs = (s.getDouble("start") * 1000).toLong(),
                 endMs = (s.getDouble("end") * 1000).toLong(),
-                isAd = s.optString("kind") != "promo",
+                kind = kind,
                 label = s.optString("label"),
+                autoSkip = !s.optBoolean("long") || s.optBoolean("confirmed"),
             )
         }
     } catch (e: Exception) {
         Timber.w(e, "mimi: bad segments JSON")
         null
     }
+
+    /** The kinds being skipped for [podcastUuid]'s episodes (its own settings over the global ones); null: not a
+     * podcast's episode (a user file), the global settings. */
+    fun skipKinds(podcastUuid: String?): Set<Kind> = buildSet {
+        if (podcastUuid?.let { mimiHub.skipsAdsPodcast(it) } ?: settings.mimiSkipAds.value) add(Kind.Ad)
+        if (settings.mimiSkipPromos.value) add(Kind.Promo)
+        if (podcastUuid?.let { mimiHub.skipsOpeningPodcast(it) } ?: settings.mimiSkipOpeningCredits.value) add(Kind.OpeningCredits)
+        if (podcastUuid?.let { mimiHub.skipsClosingPodcast(it) } ?: settings.mimiSkipClosingCredits.value) add(Kind.ClosingCredits)
+    }
+
+    private fun BaseEpisode.podcastUuidOrNull() = (this as? PodcastEpisode)?.podcastUuid
 
     /**
      * What [episode]'s seek bar shows: all its segments, and as cuts the kinds being skipped when "Trim skipped
@@ -121,9 +205,8 @@ class MimiSegments @Inject constructor(
         if (!isPlayingMimi(episode)) return null
         val segments = get(episode.uuid)?.takeIf { it.isNotEmpty() } ?: return null
         val cuts = if (settings.mimiTrimTimeline.value) {
-            val skipAds = (episode as? PodcastEpisode)?.let { mimiHub.skipsAds(it) } ?: settings.mimiSkipAds.value
-            val skipPromos = settings.mimiSkipPromos.value
-            segments.filter { if (it.isAd) skipAds else skipPromos }
+            val kinds = skipKinds(episode.podcastUuidOrNull())
+            segments.filter { it.autoSkip && it.kind in kinds }
         } else {
             emptyList()
         }
@@ -136,9 +219,8 @@ class MimiSegments @Inject constructor(
      */
     fun transcriptCuts(uuid: String, podcastUuid: String? = null): List<Segment> {
         if (!settings.mimiTrimTimeline.value) return emptyList()
-        val skipAds = podcastUuid?.takeIf { it.isNotEmpty() }?.let { mimiHub.skipsAdsPodcast(it) } ?: settings.mimiSkipAds.value
-        val skipPromos = settings.mimiSkipPromos.value
-        return get(uuid).orEmpty().filter { if (it.isAd) skipAds else skipPromos }
+        val kinds = skipKinds(podcastUuid?.takeIf { it.isNotEmpty() })
+        return get(uuid).orEmpty().filter { it.autoSkip && it.kind in kinds }
     }
 
     /** The hub's audio is playing (its .mimi, or the original it kept: the segments' timeline) and the podcast
@@ -153,12 +235,13 @@ class MimiSegments @Inject constructor(
     }
 
     /**
-     * Called with the playback position about once a second. Returns the segment to jump past when playback is in
-     * one it ran into: one it started in (a pre-roll, or resuming mid-ad) counts, even if its marks only arrive once
-     * it's playing. Seeking into a segment doesn't trigger a skip, so seeking back into an ad plays it ([onSeek], and
-     * jumps in the position for seeks it wasn't told of).
+     * Called with the playback position about once a second. Returns what to jump past when playback is in a segment
+     * it ran into: one it started in (a pre-roll, or resuming mid-ad) counts, even if its marks only arrive once it's
+     * playing. Seeking into a segment doesn't trigger a skip, so seeking back into an ad plays it ([onSeek], and jumps
+     * in the position for seeks it wasn't told of). Skippable segments that touch or overlap it (closing credits,
+     * then a post-roll ad break) are jumped past with it, in one go.
      */
-    fun toSkip(episode: BaseEpisode, positionMs: Long): Segment? {
+    fun toSkip(episode: BaseEpisode, positionMs: Long): Skip? {
         if (episode.uuid != lastUuid) {
             runStartMs = -1L
         } else if (lastPositionMs - positionMs > MAX_STEP_BACK_MS || positionMs - lastPositionMs > MAX_TICK_MS) {
@@ -166,18 +249,21 @@ class MimiSegments @Inject constructor(
         }
         lastUuid = episode.uuid
         lastPositionMs = positionMs
-        val skipAds = (episode as? PodcastEpisode)?.let { mimiHub.skipsAds(it) } ?: settings.mimiSkipAds.value
-        val skipPromos = settings.mimiSkipPromos.value
-        if (!skipAds && !skipPromos) return null
+        val kinds = skipKinds(episode.podcastUuidOrNull())
+        if (kinds.isEmpty()) return null
         if (!isPlayingMimi(episode)) return null
-        val segment = get(episode.uuid)?.firstOrNull { s ->
-            (if (s.isAd) skipAds else skipPromos) &&
-                s.startMs > runStartMs &&
-                s.startMs <= positionMs &&
-                positionMs < s.endMs - MIN_LEFT_MS
-        } ?: return null
-        lastPositionMs = segment.endMs
-        return segment
+        val skippable = get(episode.uuid)?.filter { it.autoSkip && it.kind in kinds && it.startMs > runStartMs } ?: return null
+        val first = skippable.firstOrNull { s -> s.startMs <= positionMs && positionMs < s.endMs - MIN_LEFT_MS } ?: return null
+        var endMs = first.endMs
+        val chained = mutableListOf(first)
+        for (s in skippable) { // (sorted by start)
+            if (s !== first && s.startMs <= endMs + CHAIN_GAP_MS && s.endMs > endMs) {
+                endMs = s.endMs
+                chained += s
+            }
+        }
+        lastPositionMs = endMs
+        return Skip(first.startMs, endMs, chained.mapTo(mutableSetOf()) { it.kind }, chained.joinToString("; ") { it.label })
     }
 
     /** A seek to [positionMs] of [episodeUuid]: told apart from resuming there, which the position alone can't do when
@@ -190,6 +276,8 @@ class MimiSegments @Inject constructor(
 
     private companion object {
         const val RETRY_MS = 15_000L // the hub has them ~15 s after the transcript text; one tiny request
+        const val CREDITS_RETRY_MS = 60_000L // a pass of their own, after the ads: a minute or so later
+        const val CHAIN_GAP_MS = 2_000L // segments this close are jumped past together
         const val SUMMARY_CHECK_MS = 30_000L // the summary follows the ad marks by a few minutes
         const val MAX_TICK_MS = 6_000L // 1 s ticks at up to 5x speed
         const val MAX_STEP_BACK_MS = 1_000L // less isn't a seek (those come by onSeek)

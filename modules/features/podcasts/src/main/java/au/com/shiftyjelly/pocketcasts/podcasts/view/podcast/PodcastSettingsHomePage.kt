@@ -69,6 +69,8 @@ internal fun PodcastSettingsHomePage(
     onChangeMimiConversion: () -> Unit,
     onChangeMimiTranscription: () -> Unit,
     onChangeMimiSkipAds: () -> Unit,
+    onChangeMimiSkipOpening: () -> Unit,
+    onChangeMimiSkipClosing: () -> Unit,
     onConvertMimiBacklog: () -> Unit,
     onDecrementSkipFirst: () -> Unit,
     onIncrementSkipFirst: () -> Unit,
@@ -250,6 +252,26 @@ internal fun PodcastSettingsHomePage(
                     onClick = onChangeMimiSkipAds,
                 ),
             )
+            SettingRow(
+                primaryText = stringResource(LR.string.podcast_settings_mimi_skip_opening),
+                secondaryText = mimiConversionLabel(uiState.mimi.skipOpening, uiState.mimi.skipsOpeningByDefault),
+                icon = painterResource(IR.drawable.ic_skip_forward),
+                iconTint = iconTint,
+                modifier = Modifier.clickable(
+                    role = Role.Button,
+                    onClick = onChangeMimiSkipOpening,
+                ),
+            )
+            SettingRow(
+                primaryText = stringResource(LR.string.podcast_settings_mimi_skip_closing),
+                secondaryText = mimiConversionLabel(uiState.mimi.skipClosing, uiState.mimi.skipsClosingByDefault),
+                icon = painterResource(IR.drawable.ic_skip_next),
+                iconTint = iconTint,
+                modifier = Modifier.clickable(
+                    role = Role.Button,
+                    onClick = onChangeMimiSkipClosing,
+                ),
+            )
         }
         if (uiState.mimi.hubEnabled) {
             SettingRow(
@@ -423,6 +445,8 @@ private fun PodcastSettingsHomePagePreview(
             onChangeMimiConversion = {},
             onChangeMimiTranscription = {},
             onChangeMimiSkipAds = {},
+            onChangeMimiSkipOpening = {},
+            onChangeMimiSkipClosing = {},
             onConvertMimiBacklog = {},
             onDecrementSkipFirst = {},
             onIncrementSkipFirst = {},
