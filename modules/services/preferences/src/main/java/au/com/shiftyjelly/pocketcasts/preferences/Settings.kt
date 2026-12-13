@@ -22,6 +22,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeDefault
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForPodcast
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForProfile
 import au.com.shiftyjelly.pocketcasts.preferences.model.HeadphoneAction
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import au.com.shiftyjelly.pocketcasts.preferences.model.NewEpisodeNotificationAction
 import au.com.shiftyjelly.pocketcasts.preferences.model.NotificationVibrateSetting
 import au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting
@@ -354,6 +355,9 @@ interface Settings {
 
     /** Skip a show's closing credits mimi-hub found, unless a podcast's own setting says otherwise. */
     val mimiSkipClosingCredits: UserSetting<Boolean>
+
+    /** When the player offers a "Skip …" button for a mimi-hub segment auto-skip didn't jump past (one seeking landed in). */
+    val mimiSkipButton: UserSetting<MimiSkipButtonMode>
 
     /** Also download an episode streamed as mimi-hub `.mimi` (~2 MB/hour), so it plays and seeks offline. */
     val mimiDownloadOnStream: UserSetting<Boolean>

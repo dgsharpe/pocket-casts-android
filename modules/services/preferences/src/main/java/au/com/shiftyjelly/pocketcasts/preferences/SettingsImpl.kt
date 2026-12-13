@@ -34,6 +34,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForPodc
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForProfile
 import au.com.shiftyjelly.pocketcasts.preferences.model.HeadphoneAction
 import au.com.shiftyjelly.pocketcasts.preferences.model.HeadphoneActionUserSetting
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import au.com.shiftyjelly.pocketcasts.preferences.model.NewEpisodeNotificationAction
 import au.com.shiftyjelly.pocketcasts.preferences.model.NotificationVibrateSetting
 import au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting
@@ -262,6 +263,14 @@ class SettingsImpl @Inject constructor(
         sharedPrefKey = "mimiSkipClosingCredits",
         defaultValue = false,
         sharedPrefs = sharedPreferences,
+    )
+
+    override val mimiSkipButton = UserSetting.PrefFromString(
+        sharedPrefKey = "mimiSkipButton",
+        defaultValue = MimiSkipButtonMode.Off,
+        sharedPrefs = sharedPreferences,
+        fromString = { MimiSkipButtonMode.fromPreferenceString(it) },
+        toString = { it.preferenceString },
     )
 
     override val mimiDownloadOnStream = UserSetting.BoolPref(

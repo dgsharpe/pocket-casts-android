@@ -141,6 +141,8 @@ class PlayerViewModel @Inject constructor(
         val theme: Theme.ThemeType = Theme.ThemeType.DARK,
         val useEpisodeArtwork: Boolean = false,
         val mimiTimeline: MimiTimeline? = null,
+        /** A "Skip …" button to offer: a mimi section auto-skip left alone ([MimiSegments.offeredSkip]). */
+        val mimiSkip: MimiSegments.Skip? = null,
     ) {
         val podcastUuid = (episode as? PodcastEpisode)?.podcastUuid
         val episodeUuid = episode?.uuid.orEmpty()
@@ -209,11 +211,25 @@ class PlayerViewModel @Inject constructor(
     private val upNextExpandedObservable = BehaviorRelay.create<Boolean>().apply { accept(upNextExpanded) }
     private val chaptersExpandedObservable = BehaviorRelay.create<Boolean>().apply { accept(chaptersExpanded) }
 
+    /** (Rx can't carry a null: the mimi skip offer, wrapped.) */
+    private data class MimiSkipOffer(val skip: MimiSegments.Skip?)
+
+    private data class UpNextAndStreamVideo(
+        val upNextState: UpNextQueue.State,
+        val videoRenderingEnabled: Boolean,
+        val streamVideoState: StreamVideoState,
+        val mimiSkip: MimiSegments.Skip?,
+    )
+
+    // (the mimi skip offer rides along here: listDataRx is at combineLatest's limit of 9 sources)
     private val upNextAndStreamVideoObservable = Observables.combineLatest(
         upNextStateObservable,
         playbackManager.videoRenderingEnabled.asObservable(coroutineContext),
         playbackManager.streamVideoState.asObservable(coroutineContext),
-    )
+        mimiSegments.manualSkip.map { MimiSkipOffer(it) }.asObservable(coroutineContext),
+    ) { upNextState, videoRenderingEnabled, streamVideoState, mimiSkip ->
+        UpNextAndStreamVideo(upNextState, videoRenderingEnabled, streamVideoState, mimiSkip.skip)
+    }
 
     val listDataRx = Observables.combineLatest(
         upNextAndStreamVideoObservable,
@@ -398,7 +414,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun mergeListData(
-        upNextAndStreamVideo: Triple<UpNextQueue.State, Boolean, StreamVideoState>,
+        upNextAndStreamVideo: UpNextAndStreamVideo,
         playbackState: PlaybackState,
         skipBackwardInSecs: Int,
         skipForwardInSecs: Int,
@@ -408,7 +424,7 @@ class PlayerViewModel @Inject constructor(
         artworkConfiguration: ArtworkConfiguration,
         sleepTimerState: SleepTimerState,
     ): ListData {
-        val (upNextState, videoRenderingEnabled, streamVideoState) = upNextAndStreamVideo
+        val (upNextState, videoRenderingEnabled, streamVideoState, mimiSkip) = upNextAndStreamVideo
         val podcast: Podcast? = (upNextState as? UpNextQueue.State.Loaded)?.podcast
         val episode = (upNextState as? UpNextQueue.State.Loaded)?.episode
 
@@ -453,6 +469,7 @@ class PlayerViewModel @Inject constructor(
                 theme = theme.activeTheme,
                 useEpisodeArtwork = artworkConfiguration.useEpisodeArtwork,
                 mimiTimeline = mimiSegments.timelineFor(episode),
+                mimiSkip = mimiSkip?.takeIf { it.episodeUuid == episode.uuid },
             )
         }
         val chapters = playbackState.chapters
@@ -601,6 +618,10 @@ class PlayerViewModel @Inject constructor(
             downloadQueue.cancel(episode.uuid, source)
             onDeleteStart.invoke()
         }
+    }
+
+    fun skipMimiSection() {
+        playbackManager.skipMimiSection(SourceView.PLAYER)
     }
 
     fun seekToMs(seekTimeMs: Int, seekComplete: () -> Unit) {

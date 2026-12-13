@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
@@ -45,7 +46,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
@@ -59,6 +62,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -66,6 +70,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -93,6 +99,7 @@ import au.com.shiftyjelly.pocketcasts.compose.adaptive.isAtLeastMediumHeight
 import au.com.shiftyjelly.pocketcasts.compose.adaptive.isAtLeastMediumWidth
 import au.com.shiftyjelly.pocketcasts.compose.components.AnimatedNonNullVisibility
 import au.com.shiftyjelly.pocketcasts.compose.components.PlaybackErrorInfoBar
+import au.com.shiftyjelly.pocketcasts.compose.components.TextH50
 import au.com.shiftyjelly.pocketcasts.compose.components.rememberNestedScrollLockableInteropConnection
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.compose.theme
@@ -115,6 +122,7 @@ import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel.SnackbarMessage
 import au.com.shiftyjelly.pocketcasts.reimagine.ShareDialogFragment
+import au.com.shiftyjelly.pocketcasts.repositories.mimi.MimiSegments
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackNoticeInfo
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackNoticeType
@@ -1254,23 +1262,77 @@ class PlayerHeaderFragment :
         playerColors: PlayerColors,
         modifier: Modifier = Modifier,
     ) {
-        PlayerSeekBar(
-            playbackPosition = headerData.positionMs.milliseconds,
-            playbackDuration = headerData.durationMs.milliseconds,
-            adjustPlaybackDuration = headerData.adjustRemainingTimeDuration,
-            playbackSpeed = headerData.playbackEffects.playbackSpeed,
-            chapters = headerData.chapters,
-            isBuffering = headerData.isBuffering,
-            bufferedUpTo = headerData.bufferedUpToMs.milliseconds,
-            mimiTimeline = headerData.mimiTimeline,
-            playerColors = playerColors,
-            onSeekToPosition = { progress, onSeekComplete ->
-                val progressMs = progress.inWholeMilliseconds.toInt()
-                viewModel.seekToMs(progressMs, onSeekComplete)
-                playbackManager.trackPlaybackSeek(progressMs, SourceView.PLAYER)
-            },
+        Column(modifier = modifier) {
+            MimiSkipButton(
+                skip = headerData.mimiSkip,
+                playerColors = playerColors,
+                modifier = Modifier.align(Alignment.End),
+            )
+            PlayerSeekBar(
+                playbackPosition = headerData.positionMs.milliseconds,
+                playbackDuration = headerData.durationMs.milliseconds,
+                adjustPlaybackDuration = headerData.adjustRemainingTimeDuration,
+                playbackSpeed = headerData.playbackEffects.playbackSpeed,
+                chapters = headerData.chapters,
+                isBuffering = headerData.isBuffering,
+                bufferedUpTo = headerData.bufferedUpToMs.milliseconds,
+                mimiTimeline = headerData.mimiTimeline,
+                playerColors = playerColors,
+                onSeekToPosition = { progress, onSeekComplete ->
+                    val progressMs = progress.inWholeMilliseconds.toInt()
+                    viewModel.seekToMs(progressMs, onSeekComplete)
+                    playbackManager.trackPlaybackSeek(progressMs, SourceView.PLAYER)
+                },
+            )
+        }
+    }
+
+    /** "Skip ad break" and the like, while playback is in a mimi section auto-skip left alone (Settings › Advanced › Mimi). */
+    @Composable
+    private fun MimiSkipButton(
+        skip: MimiSegments.Skip?,
+        playerColors: PlayerColors,
+        modifier: Modifier = Modifier,
+    ) {
+        // the last one offered, so the label stays put while the button animates out
+        val last = remember { arrayOfNulls<MimiSegments.Skip>(1) }
+        if (skip != null) last[0] = skip
+        val shown = last[0]
+        AnimatedVisibility(
+            visible = skip != null,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
             modifier = modifier,
-        )
+        ) {
+            val label = when (shown?.kinds?.singleOrNull()) {
+                MimiSegments.Kind.Ad -> LR.string.player_mimi_skip_ad
+                MimiSegments.Kind.Promo -> LR.string.player_mimi_skip_promo
+                MimiSegments.Kind.OpeningCredits -> LR.string.player_mimi_skip_opening
+                MimiSegments.Kind.ClosingCredits -> LR.string.player_mimi_skip_closing
+                null -> LR.string.player_mimi_skip_section
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(playerColors.highlight01)
+                    .clickable { viewModel.skipMimiSection() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                TextH50(
+                    text = stringResource(label),
+                    color = playerColors.background01,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    painter = painterResource(IR.drawable.ic_skip_next),
+                    contentDescription = null,
+                    tint = playerColors.background01,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 
     @Composable

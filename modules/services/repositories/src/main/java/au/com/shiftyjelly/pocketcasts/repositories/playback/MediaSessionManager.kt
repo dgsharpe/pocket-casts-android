@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx2.asObservable
@@ -89,6 +90,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
+import au.com.shiftyjelly.pocketcasts.repositories.mimi.MimiSegments
 
 enum class ForegroundStart {
     Started,
@@ -108,6 +110,8 @@ class MediaSessionManager(
     val bookmarkManager: BookmarkManager,
     val browseTreeProvider: BrowseTreeProvider,
     private val applicationScope: CoroutineScope,
+    /** [MimiSegments.manualSkip]: while it offers one for the current episode, a "Skip section" action is shown. */
+    private val mimiManualSkip: StateFlow<MimiSegments.Skip?> = MutableStateFlow(null),
 ) {
     companion object {
         const val EXTRA_TRANSIENT = "pocketcasts_transient_loss"
@@ -295,6 +299,8 @@ class MediaSessionManager(
                 }
             }
         }
+
+        observeMimiManualSkip()
 
         if (needsMedia3Session) {
             observeForMedia3Updates()
@@ -918,6 +924,18 @@ class MediaSessionManager(
                 )
             }
 
+            if (mimiSkipOffered(currentEpisode)) {
+                // (overflow slot: listed by icon it would take skip forward's place in the compact view)
+                buttons.add(
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                        .setSessionCommand(SessionCommand(APP_ACTION_SKIP_SECTION, Bundle.EMPTY))
+                        .setDisplayName(context.getString(LR.string.player_mimi_skip_section))
+                        .setCustomIconResId(IR.drawable.ic_skip_next)
+                        .setSlots(CommandButton.SLOT_OVERFLOW)
+                        .build(),
+                )
+            }
+
             val visibleCount = if (settings.customMediaActionsVisibility.value) MediaNotificationControls.MAX_VISIBLE_OPTIONS else 0
             settings.mediaControlItems.value.take(visibleCount).forEach { mediaControl ->
                 buildCustomActionButton(mediaControl, currentEpisode)?.let(buttons::add)
@@ -1053,6 +1071,28 @@ class MediaSessionManager(
                 withContext(Dispatchers.Main) {
                     val playbackStateCompat = getPlaybackStateCompat(playbackManager.playbackStateRelay.blockingFirst(), currentEpisode = playbackManager.getCurrentEpisode())
                     updatePlaybackState(playbackStateCompat)
+                }
+            }
+        }
+    }
+
+    /** The current episode's mimi "Skip …" offer, if any ([mimiManualSkip] can lag an episode change). */
+    private fun mimiSkipOffered(currentEpisode: BaseEpisode?): Boolean {
+        val offer = mimiManualSkip.value ?: return false
+        return currentEpisode != null && offer.episodeUuid == currentEpisode.uuid
+    }
+
+    /** Adds or removes the "Skip section" action as the mimi offer comes and goes. */
+    private fun observeMimiManualSkip() {
+        scope.launch {
+            mimiManualSkip.map { it?.episodeUuid }.distinctUntilChanged().collect {
+                withContext(Dispatchers.Main) {
+                    if (needsMedia3Session) {
+                        updateMedia3CustomLayout()
+                    } else {
+                        val playbackStateCompat = getPlaybackStateCompat(playbackManager.playbackStateRelay.blockingFirst(), currentEpisode = playbackManager.getCurrentEpisode())
+                        updatePlaybackState(playbackStateCompat)
+                    }
                 }
             }
         }
@@ -1312,6 +1352,9 @@ class MediaSessionManager(
         if (useCustomSkipButtons()) {
             addCustomAction(stateBuilder, APP_ACTION_SKIP_BACK, "Skip back", IR.drawable.media_skipback)
             addCustomAction(stateBuilder, APP_ACTION_SKIP_FWD, "Skip forward", IR.drawable.media_skipforward)
+        }
+        if (mimiSkipOffered(currentEpisode)) {
+            addCustomAction(stateBuilder, APP_ACTION_SKIP_SECTION, context.getString(LR.string.player_mimi_skip_section), IR.drawable.ic_skip_next)
         }
 
         val visibleCount = if (settings.customMediaActionsVisibility.value) MediaNotificationControls.MAX_VISIBLE_OPTIONS else 0
@@ -1574,6 +1617,10 @@ class MediaSessionManager(
                     playbackManager.skipForwardSuspend(sourceView = skipSource)
                 }
 
+                APP_ACTION_SKIP_SECTION -> enqueueCommand("custom action: skip mimi section") {
+                    playbackManager.skipMimiSectionSuspend(sourceView = skipSource)
+                }
+
                 APP_ACTION_MARK_AS_PLAYED -> actions.markAsPlayed()
 
                 APP_ACTION_STAR -> actions.starEpisode()
@@ -1686,6 +1733,7 @@ internal const val APP_ACTION_MARK_AS_PLAYED = "markAsPlayed"
 internal const val APP_ACTION_CHANGE_SPEED = "changeSpeed"
 internal const val APP_ACTION_ARCHIVE = "archive"
 internal const val APP_ACTION_PLAY_NEXT = "playNext"
+internal const val APP_ACTION_SKIP_SECTION = "mimiSkipSection"
 
 private val NOTHING_PLAYING: MediaMetadataCompat = MediaMetadataCompat.Builder()
     .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, "")

@@ -2074,6 +2074,11 @@
     <string name="settings_advanced_mimi_skip_opening_summary" translatable="false">Jump over a show\'s title sequence (its theme and standard opening announcement) the Mimi server found. Default for every podcast; set a podcast\'s own in its settings.</string>
     <string name="settings_advanced_mimi_skip_closing" translatable="false">Skip closing credits</string>
     <string name="settings_advanced_mimi_skip_closing_summary" translatable="false">Jump over the closing credits the Mimi server found; at the end of an episode, that finishes it. Default for every podcast; set a podcast\'s own in its settings.</string>
+    <string name="settings_advanced_mimi_skip_button" translatable="false">Skip button</string>
+    <string name="settings_advanced_mimi_skip_button_off" translatable="false">Off</string>
+    <string name="settings_advanced_mimi_skip_button_auto_skip_kinds" translatable="false">For sections the show skips, when I seek into one</string>
+    <string name="settings_advanced_mimi_skip_button_ads" translatable="false">Those, and always for ad breaks</string>
+    <string name="settings_advanced_mimi_skip_button_all_marked" translatable="false">Always, for every marked section</string>
     <string name="settings_advanced_mimi_download_on_stream" translatable="false">Download when streaming</string>
     <string name="settings_advanced_mimi_download_on_stream_summary" translatable="false">Playing an episode as .mimi (about 2 MB an hour) also downloads it, so it keeps playing and seeking without a connection.</string>
     <string name="settings_advanced_mimi_prefetch_wifi_only" translatable="false">Prefetch only on Wi-Fi</string>
@@ -2100,6 +2105,11 @@
     <string name="player_mimi_skipped_opening" translatable="false">Skipped opening credits (%d s)</string>
     <string name="player_mimi_skipped_closing" translatable="false">Skipped closing credits (%d s)</string>
     <string name="player_mimi_skipped" translatable="false">Skipped %d s</string>
+    <string name="player_mimi_skip_ad" translatable="false">Skip ad break</string>
+    <string name="player_mimi_skip_promo" translatable="false">Skip self-promotion</string>
+    <string name="player_mimi_skip_opening" translatable="false">Skip intro</string>
+    <string name="player_mimi_skip_closing" translatable="false">Skip credits</string>
+    <string name="player_mimi_skip_section" translatable="false">Skip section</string>
     <string name="settings_advanced_mimi_hub_url" translatable="false">Mimi converter URL</string>
     <string name="settings_advanced_mimi_openrouter_key" translatable="false">OpenRouter key for ad detection</string>
     <string name="settings_advanced_mimi_openrouter_key_none" translatable="false">None: the Mimi server\'s own. A server without one (e.g. on Modal) uses this key, sent with each conversion and kept only in its memory. Save blank to remove.</string>

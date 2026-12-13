@@ -4,6 +4,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import au.com.shiftyjelly.pocketcasts.preferences.model.MimiSkipButtonMode
 import java.io.File
 import java.util.Date
 import org.junit.Assert.assertEquals
@@ -52,6 +53,7 @@ class MimiSegmentsTest {
         whenever(settings.mimiSkipOpeningCredits).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiSkipClosingCredits).thenReturn(UserSetting.Mock(false, mock()))
         whenever(settings.mimiTrimTimeline).thenReturn(UserSetting.Mock(true, mock()))
+        whenever(settings.mimiSkipButton).thenReturn(UserSetting.Mock(MimiSkipButtonMode.Off, mock()))
         segments = MimiSegments(context, settings, mimiHub)
     }
 
@@ -305,5 +307,121 @@ class MimiSegmentsTest {
         assertEquals(10_000L, segments.get("e6")?.single()?.startMs)
         Thread.sleep(200)
         verify(mimiHub, never()).segmentsJson("e6")
+    }
+
+    // the "Skip …" button (Settings › Advanced › Mimi › Skip button)
+
+    private fun buttonMode(mode: MimiSkipButtonMode) {
+        whenever(settings.mimiSkipButton).thenReturn(UserSetting.Mock(mode, mock()))
+    }
+
+    @Test
+    fun `no button when it's off`() {
+        segments.onSeek("e1", 610_000)
+        assertNull(segments.offeredSkip(episode, 610_000))
+    }
+
+    @Test
+    fun `offers to skip an ad a seek landed in, but not one playback runs into`() {
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        play(598_000, 599_000)
+        assertNull(segments.offeredSkip(episode, 600_200)) // auto-skip's
+        segments.onSeek("e1", 610_000)
+        val offer = segments.offeredSkip(episode, 610_000)!!
+        assertEquals("mid-roll", offer.label)
+        assertEquals(700_000L, offer.endMs)
+        assertEquals("e1", offer.episodeUuid)
+        assertNull(segments.toSkip(episode, 610_300)) // (and it plays meanwhile)
+    }
+
+    @Test
+    fun `no button for kinds not skipped, unless the mode says always`() {
+        segments.onSeek("e1", 1_000_500) // into the promo: promos aren't skipped
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        assertNull(segments.offeredSkip(episode, 1_000_500))
+        buttonMode(MimiSkipButtonMode.Ads)
+        assertNull(segments.offeredSkip(episode, 1_000_500))
+        buttonMode(MimiSkipButtonMode.AllMarked)
+        assertEquals("membership", segments.offeredSkip(episode, 1_000_500)?.label)
+    }
+
+    @Test
+    fun `ads mode offers every ad break, even with ad skipping off for the show`() {
+        whenever(mimiHub.skipsAdsPodcast(any())).thenReturn(false)
+        play(598_000, 599_000, 600_200) // ran into it: not skipped
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        assertNull(segments.offeredSkip(episode, 600_200))
+        buttonMode(MimiSkipButtonMode.Ads)
+        assertEquals("mid-roll", segments.offeredSkip(episode, 600_200)?.label)
+    }
+
+    @Test
+    fun `offers unconfirmed long credits of a skipped kind however playback got there`() {
+        credits(
+            """{"segments": [{"start": 900.0, "end": 1500.0, "kind": "closing", "label": "maybe", "long": true, "confirmed": false}]}""",
+        )
+        whenever(mimiHub.skipsClosingPodcast("p1")).thenReturn(true)
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        playCredits(899_500, 900_500)
+        val offer = segments.offeredSkip(withCredits, 900_500)!!
+        assertEquals(1_620_000L, offer.endMs) // with the post-roll ad right after it
+        assertEquals(setOf(MimiSegments.Kind.ClosingCredits, MimiSegments.Kind.Ad), offer.kinds)
+    }
+
+    @Test
+    fun `chains into a segment that's offered but not auto-skipped`() {
+        credits(usualCredits) // closing credits 1440-1500, then the post-roll ad
+        whenever(mimiHub.skipsAdsPodcast("p1")).thenReturn(false)
+        buttonMode(MimiSkipButtonMode.AllMarked)
+        assertEquals(1_620_000L, segments.offeredSkip(withCredits, 1_450_000)?.endMs)
+        buttonMode(MimiSkipButtonMode.Ads) // closing credits aren't offered: just the ad
+        assertNull(segments.offeredSkip(withCredits, 1_450_000))
+        assertEquals("post-roll", segments.offeredSkip(withCredits, 1_550_000)?.label)
+    }
+
+    @Test
+    fun `no button in a segment's last second`() {
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        segments.onSeek("e1", 650_000)
+        assertEquals("mid-roll", segments.offeredSkip(episode, 698_900)?.label)
+        assertNull(segments.offeredSkip(episode, 699_100))
+    }
+
+    @Test
+    fun `no button while casting, nor for the original file`() {
+        buttonMode(MimiSkipButtonMode.AllMarked)
+        segments.onSeek("e1", 640_000)
+        segments.updateManualSkip(episode, 650_000, remote = true)
+        assertNull(segments.manualSkip.value)
+        segments.updateManualSkip(episode, 650_000, remote = false)
+        assertEquals("mid-roll", segments.manualSkip.value?.label)
+        segments.updateManualSkip(episode.copy(downloadedFilePath = "/somewhere/e1.mp3"), 650_000, remote = false)
+        assertNull(segments.manualSkip.value)
+        segments.updateManualSkip(null, 650_000, remote = false)
+        assertNull(segments.manualSkip.value)
+    }
+
+    @Test
+    fun `a seek in another episode doesn't count for this one`() {
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        segments.onSeek("other", 650_000)
+        assertNull(segments.offeredSkip(episode, 650_000)) // as if it resumed there: auto-skip's
+    }
+
+    @Test
+    fun `after a manual skip, playback runs into the next ad and it's skipped`() {
+        val dir = File(RuntimeEnvironment.getApplication().filesDir, "mimi_segments")
+        val e7 = episode.copy(uuid = "e7", downloadedFilePath = "/somewhere/e7.mimi")
+        dir.resolve("e7.json").writeText(
+            """{"spans": 2, "segments": [{"start": 600.0, "end": 660.0, "kind": "ad", "label": "first"},
+                {"start": 663.0, "end": 700.0, "kind": "ad", "label": "second"}]}""",
+        )
+        buttonMode(MimiSkipButtonMode.AutoSkipKinds)
+        segments.onSeek("e7", 610_000)
+        assertEquals(660_000L, segments.offeredSkip(e7, 610_000)?.endMs)
+        segments.onManualSkip("e7", 660_000)
+        assertNull(segments.toSkip(e7, 660_200))
+        assertNull(segments.toSkip(e7, 662_200))
+        assertEquals("second", segments.toSkip(e7, 663_100)?.label)
     }
 }
